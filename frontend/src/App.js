@@ -291,7 +291,7 @@ function App() {
           {isProtectionActive ? '✅ You are Protected' : '⚠️ Protection Paused'}
         </h2>
         <p className={`text-sm text-center ${isProtectionActive ? 'text-indigo-100' : 'text-red-100'}`}>
-          {isProtectionActive ? 'Claude AI is scanning all content' : 'Content scanning is currently disabled'}
+          {isProtectionActive ? 'AI is scanning all images and videos' : 'Content scanning is currently disabled'}
         </p>
 
         {/* Toggle Button */}
