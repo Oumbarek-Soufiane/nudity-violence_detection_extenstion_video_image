@@ -176,6 +176,11 @@ app.get('/api/health', (req, res) => {
     res.json({ status: 'Server is running ✅', timestamp: new Date().toISOString() });
 });
 
-app.listen(PORT, () => {
+// Start the server only when run directly (tests import the app instead)
+if (require.main === module) {
+  app.listen(PORT, () => {
     console.log(`✅ SafeSurf Server running on http://localhost:${PORT}`);
-});
+  });
+}
+
+module.exports = app;

@@ -1,11 +1,32 @@
 # Real Time Nudity & Violence Detection_image_video
 
+[![Tests](https://github.com/Oumbarek-Soufiane/nudity-violence_detection_extenstion_video_image/actions/workflows/tests.yml/badge.svg)](https://github.com/Oumbarek-Soufiane/nudity-violence_detection_extenstion_video_image/actions/workflows/tests.yml)
+
 This project is a Chrome Extension designed to protect teenagers by detecting and filtering nudity and violence in real-time while browsing the web. It utilizes the **Gemini 3 Flash Preview API** for high-speed, accurate image analysis.
 
 ## 📂 Project Structure
 
 * **frontend/**: The React application for the extension UI (popup) and the content scripts.
 * **backend/**: The Node.js server that acts as a secure bridge to handle API requests to Gemini.
+
+---
+
+## ✅ Testing
+
+Every push and pull request runs the automated test suite on GitHub Actions (see the badge above). Gemini, the network and the file system are mocked, so the tests are fast, free and need no API key.
+
+| Suite | Tests | What it checks |
+|---|---|---|
+| Backend API — `backend/__tests__/server.test.js` | 13 | Health check, image verdicts, text moderation (severity levels, whole-word matching), full-video upload → processing → verdict, missing file and failed processing |
+| Rate limiting — `backend/__tests__/rateLimit.test.js` | 2 | 30 requests/minute per client, reset after one minute |
+| Extension popup — `frontend/src/App.test.js` | 9 | Parental PIN setup and validation, PIN-protected pause, cancel, resume, counters from `chrome.storage` |
+
+**24 tests in total.** Run them locally:
+
+```bash
+cd backend && npm install && npm test
+cd ../frontend && npm install && npm test -- --watchAll=false
+```
 
 ---
 
