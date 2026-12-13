@@ -71,4 +71,5 @@ def test_real_clip_model_scores_a_batch():
     model = violence.ViolenceModel(CLIP_DIR)
     scores = model.score([photo(1), Image.new("RGB", (300, 300), (20, 160, 60))])
     assert len(scores) == 2 and all(0.0 <= s <= 1.0 for s in scores)
-    assert np.allclose(model.score([photo(1)])[0], scores[0], atol=1e-3)
+    # the quantised model scales activations per batch, so batch-mates shift scores slightly
+    assert abs(model.score([photo(1)])[0] - scores[0]) < 0.02

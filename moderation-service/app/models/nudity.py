@@ -26,8 +26,12 @@ SIZE = 320
 
 
 def default_model_path() -> str:
-    import nudenet  # ships the 320n.onnx model inside the package
-    return os.path.join(os.path.dirname(nudenet.__file__), "320n.onnx")
+    """The nudenet package ships 320n.onnx. Find it without importing nudenet (which needs OpenCV)."""
+    import importlib.util
+    spec = importlib.util.find_spec("nudenet")
+    if spec is None or not spec.submodule_search_locations:
+        raise RuntimeError("Install the model with: pip install --no-deps nudenet")
+    return os.path.join(list(spec.submodule_search_locations)[0], "320n.onnx")
 
 
 def preprocess(img: Image.Image, size: int = SIZE) -> np.ndarray:
