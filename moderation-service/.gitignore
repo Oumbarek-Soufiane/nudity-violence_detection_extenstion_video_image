@@ -1,0 +1,4 @@
+bench/images/
+bench/results/
+__pycache__/
+.pytest_cache/

@@ -1,0 +1,5 @@
+tests
+bench
+k8s
+**/__pycache__
+.pytest_cache

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeSurf moderation service</title>
+<style>
+  :root {
+    --surface-0: #f5f5f4; --surface-1: #ffffff; --border: #e3e3e0;
+    --text-primary: #191919; --text-secondary: #666666; --grid: #ececea;
+    --s-cache: #257de0; --s-local: #f47230; --s-escalated: #00b894;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
+      --s-cache: #338ced; --s-local: #e76624; --s-escalated: #00a888;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--surface-0); color: var(--text-primary); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--text-secondary); margin: 0 0 22px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; }
+  .tile { padding: 14px 16px; }
+  .tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile .l { color: var(--text-secondary); font-size: 12.5px; }
+  .card { padding: 16px 18px; margin-top: 16px; }
+  .card h2 { font-size: 14px; margin: 0 0 12px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--text-secondary); font-size: 12.5px; margin-bottom: 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+                         margin-right: 6px; vertical-align: -1px; background: var(--c); }
+  .bar { display: flex; gap: 2px; height: 26px; }
+  .bar div { border-radius: 4px; min-width: 2px; }
+  .barlabels { display: flex; gap: 2px; margin-top: 6px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .barlabels div { overflow: hidden; white-space: nowrap; }
+  svg { display: block; width: 100%; height: 240px; }
+  .axis { fill: var(--text-secondary); font-size: 11px; }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .tip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: 8px; padding: 6px 9px; font-size: 12.5px; display: none; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--text-secondary); font-weight: 500; }
+  details summary { cursor: pointer; color: var(--text-secondary); margin-top: 10px; }
+  .empty { color: var(--text-secondary); padding: 20px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SafeSurf moderation service</h1>
+  <p class="sub" id="config">Loading…</p>
+
+  <section class="tiles">
+    <div class="tile"><div class="v" id="t-rps">–</div><div class="l">requests / s (last minute)</div></div>
+    <div class="tile"><div class="v" id="t-p50">–</div><div class="l">median latency</div></div>
+    <div class="tile"><div class="v" id="t-p95">–</div><div class="l">p95 latency</div></div>
+    <div class="tile"><div class="v" id="t-avoided">–</div><div class="l">answered without a paid API call</div></div>
+    <div class="tile"><div class="v" id="t-batch">–</div><div class="l">average images per model run</div></div>
+    <div class="tile"><div class="v" id="t-queue">–</div><div class="l">images waiting in the queue</div></div>
+  </section>
+
+  <section class="card">
+    <h2>Where answers came from</h2>
+    <div class="legend">
+      <span style="--c: var(--s-cache)">Cache</span>
+      <span style="--c: var(--s-local)">Local models</span>
+      <span style="--c: var(--s-escalated)">Paid API (Gemini)</span>
+    </div>
+    <div class="bar" id="share-bar"></div>
+    <div class="barlabels" id="share-labels"></div>
+    <details><summary>Show as a table</summary><table id="share-table"></table></details>
+  </section>
+
+  <section class="card">
+    <h2>Latency of the last 300 requests</h2>
+    <div class="legend">
+      <span style="--c: var(--s-cache)">Cache</span>
+      <span style="--c: var(--s-local)">Local models</span>
+      <span style="--c: var(--s-escalated)">Paid API (Gemini)</span>
+    </div>
+    <svg id="chart" role="img" aria-label="Latency of recent requests"></svg>
+    <div class="empty" id="chart-empty" hidden>No requests yet. Send an image to POST /v1/moderate.</div>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const SOURCES = [
+  { key: "cache", label: "Cache", color: "var(--s-cache)", match: s => s === "cache" || s === "coalesced" },
+  { key: "local", label: "Local models", color: "var(--s-local)", match: s => s === "local" },
+  { key: "escalated", label: "Paid API (Gemini)", color: "var(--s-escalated)", match: s => s === "escalated" },
+];
+const $ = id => document.getElementById(id);
+const pct = v => v == null ? "–" : (v * 100).toFixed(v >= 0.1 ? 0 : 1) + "%";
+const ms = v => v == null ? "–" : (v >= 1000 ? (v / 1000).toFixed(2) + " s" : v.toFixed(v < 10 ? 1 : 0) + " ms");
+const tip = $("tip");
+
+function showTip(evt, html) { tip.innerHTML = html; tip.style.display = "block";
+  tip.style.left = Math.min(evt.clientX + 12, innerWidth - 200) + "px"; tip.style.top = (evt.clientY + 12) + "px"; }
+function hideTip() { tip.style.display = "none"; }
+
+function renderShares(share) {
+  const bar = $("share-bar"), labels = $("share-labels"), table = $("share-table");
+  bar.innerHTML = labels.innerHTML = "";
+  table.innerHTML = "<tr><th>Source</th><th>Share of requests</th></tr>";
+  const total = SOURCES.reduce((a, s) => a + (share[s.key] || 0), 0) || 1;
+  for (const s of SOURCES) {
+    const v = share[s.key] || 0, w = (v / total) * 100;
+    if (v > 0) {
+      const seg = document.createElement("div");
+      seg.style.cssText = `flex:${w};background:${s.color}`;
+      seg.onmousemove = e => showTip(e, `<b>${s.label}</b><br>${pct(v)} of requests`);
+      seg.onmouseleave = hideTip;
+      bar.appendChild(seg);
+      const lab = document.createElement("div");
+      lab.style.flex = w; lab.textContent = w >= 12 ? `${s.label} ${pct(v)}` : pct(v);
+      labels.appendChild(lab);
+    }
+    table.insertAdjacentHTML("beforeend", `<tr><td>${s.label}</td><td>${pct(v)}</td></tr>`);
+  }
+}
+
+function renderChart(series) {
+  const svg = $("chart");
+  $("chart-empty").hidden = series.length > 0;
+  svg.style.display = series.length ? "block" : "none";
+  if (!series.length) return;
+  const W = svg.clientWidth || 900, H = 240, L = 52, R = 12, T = 10, B = 26;
+  const max = Math.max(5, ...series.map(p => p.ms));
+  const log = v => Math.log10(Math.max(0.5, v));
+  const y = v => T + (H - T - B) * (1 - (log(v) - log(0.5)) / (log(max * 1.2) - log(0.5)));
+  const x = i => L + (W - L - R) * (series.length === 1 ? 0.5 : i / (series.length - 1));
+  let out = "";
+  for (const t of [1, 10, 100, 1000, 10000].filter(t => t <= max * 1.2)) {
+    out += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>` +
+           `<text class="axis" x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${ms(t)}</text>`;
+  }
+  out += `<text class="axis" x="${L}" y="${H - 6}">older</text><text class="axis" x="${W - R}" y="${H - 6}" text-anchor="end">latest</text>`;
+  series.forEach((p, i) => {
+    const s = SOURCES.find(s => s.match(p.source));
+    if (!s) return;
+    out += `<circle cx="${x(i)}" cy="${y(p.ms)}" r="4" fill="${s.color}" stroke="var(--surface-1)" stroke-width="2"
+             data-i="${i}"/>`;
+  });
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = out;
+  svg.onmousemove = e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * (W / r.width);
+    const i = Math.round(((px - L) / (W - L - R)) * (series.length - 1));
+    const p = series[Math.max(0, Math.min(series.length - 1, i))];
+    const s = SOURCES.find(s => s.match(p.source));
+    if (p && s) showTip(e, `<b>${ms(p.ms)}</b><br>${s.label}<br>${new Date(p.t * 1000).toLocaleTimeString()}`);
+  };
+  svg.onmouseleave = hideTip;
+}
+
+async function refresh() {
+  try {
+    const d = await (await fetch("stats")).json();
+    const c = d.config;
+    $("config").textContent = `Batching up to ${c.max_batch} images or ${c.max_wait_ms} ms · cache: ${c.cache} · ` +
+      `violence model: ${c.violence_model} · paid API: ${c.escalation} · up ${Math.round(d.uptime_s / 60)} min`;
+    $("t-rps").textContent = d.requests_per_s_last_minute;
+    $("t-p50").textContent = ms(d.latency_ms.p50);
+    $("t-p95").textContent = ms(d.latency_ms.p95);
+    const t = d.totals, done = t.paid_calls_avoided + t.paid_calls;
+    $("t-avoided").textContent = done ? pct(t.paid_calls_avoided / done) : "–";
+    $("t-batch").textContent = d.avg_batch_size ?? "–";
+    $("t-queue").textContent = d.queue_depth;
+    renderShares(d.share);
+    renderChart(d.series);
+  } catch (e) {
+    $("config").textContent = "Cannot reach the service's /stats endpoint.";
+  }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+# SafeSurf moderation service on Kubernetes
+#   kubectl apply -f k8s/moderation.yaml
+#   kubectl -n safesurf create secret generic gemini --from-literal=api-key=YOUR_KEY   (optional)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: safesurf
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: moderation-config
+  namespace: safesurf
+data:
+  MAX_BATCH: "16"
+  MAX_WAIT_MS: "8"
+  QUEUE_SIZE: "256"
+  REDIS_URL: "redis://redis:6379/0"
+  VIOLENCE_MODEL: "clip"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: moderation
+  namespace: safesurf
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: moderation }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: moderation }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: moderation
+          image: ghcr.io/oumbarek-soufiane/safesurf-moderation:latest
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: moderation-config } }]
+          env:
+            - name: GEMINI_API_KEY
+              valueFrom: { secretKeyRef: { name: gemini, key: api-key, optional: true } }
+          resources:
+            requests: { cpu: "1", memory: "1Gi" }
+            limits: { cpu: "2", memory: "2Gi" }
+          readinessProbe:            # stops traffic to a pod whose queue is full
+            httpGet: { path: /readyz, port: 8000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]   # large uploads are spooled to /tmp
+      volumes: [{ name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: moderation
+  namespace: safesurf
+spec:
+  selector: { app: moderation }
+  ports: [{ port: 80, targetPort: 8000 }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: moderation
+  namespace: safesurf
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: moderation }
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+# Shared verdict cache: a verdict computed by one replica serves all of them.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: safesurf
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          args: ["--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+          ports: [{ containerPort: 6379 }]
+          resources:
+            requests: { cpu: "100m", memory: "300Mi" }
+            limits: { memory: "300Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: safesurf
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379 }]
