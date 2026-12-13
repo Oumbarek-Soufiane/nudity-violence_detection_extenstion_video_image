@@ -38,22 +38,37 @@ def synthetic(i: int) -> bytes:
 
 
 def load_images(n: int) -> tuple[list[bytes], str]:
+    """Real photos from picsum.photos: ask its list API for valid ids (ids have gaps), then download."""
     folder = os.path.join(HERE, "images")
     os.makedirs(folder, exist_ok=True)
-    images, source = [], "picsum.photos (Unsplash everyday photos, 640×480)"
-    with httpx.Client(timeout=20, follow_redirects=True) as client:
-        for i in range(n):
-            path = os.path.join(folder, f"{i:04d}.jpg")
-            if not os.path.exists(path):
-                try:
-                    r = client.get(f"https://picsum.photos/id/{i * 3 + 10}/640/480")
+    images: list[bytes] = []
+    try:
+        with httpx.Client(timeout=20, follow_redirects=True) as client:
+            ids: list[str] = []
+            page = 1
+            while len(ids) < n and page <= 10:
+                r = client.get("https://picsum.photos/v2/list", params={"page": page, "limit": 100})
+                r.raise_for_status()
+                ids += [item["id"] for item in r.json()]
+                page += 1
+            for pid in ids:
+                if len(images) == n:
+                    break
+                path = os.path.join(folder, f"{pid}.jpg")
+                if not os.path.exists(path):
+                    r = client.get(f"https://picsum.photos/id/{pid}/640/480")
                     if r.status_code != 200:
-                        raise httpx.HTTPError(f"status {r.status_code}")
+                        continue
                     open(path, "wb").write(r.content)
-                except httpx.HTTPError:
-                    return [synthetic(k) for k in range(n)], "generated test images (picsum.photos unreachable)"
-            images.append(open(path, "rb").read())
-    return images, source
+                images.append(open(path, "rb").read())
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        print(f"picsum.photos unavailable ({exc}); using generated images")
+    if len(images) < n:
+        missing = n - len(images)
+        label = "picsum.photos (Unsplash everyday photos, 640×480)" if not missing else \
+            f"{len(images)} picsum.photos photos + {missing} generated images"
+        return images + [synthetic(k) for k in range(missing)], label
+    return images, "picsum.photos (Unsplash everyday photos, 640×480)"
 
 
 async def run(url: str, images: list[bytes], repeats: int, concurrency: int) -> dict:
