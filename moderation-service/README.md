@@ -35,7 +35,20 @@ API about images its own models are unsure of.
 Measured by the CI pipeline on every change: the real Docker image, 200 everyday photos,
 16 concurrent clients, on a standard GitHub Actions runner (4 vCPU, no GPU).
 
-RESULTS_PLACEHOLDER
+| Set-up | Requests | Throughput | Median latency | p95 latency | Images per model run | From cache | Decided without paid API |
+|---|---|---|---|---|---|---|---|
+| One image per model run, no cache (baseline) | 200 | 6.8 img/s | 2.32 s | 2.57 s | 1.0 | 0% | 84% |
+| Dynamic micro-batching | 200 | **13.3 img/s (2.0×)** | **1.17 s** | 1.47 s | 7.4 | 0% | 82% |
+| Micro-batching + cache, each image seen 3 times | 600 | **39.0 img/s (5.7×)** | **33 ms** | 1.15 s | 6.9 | 67% | 84% |
+
+*Run [49128336351](https://github.com/Oumbarek-Soufiane/nudity-violence_detection_extenstion_video_image/actions/runs/49128336351): 200 photos from picsum.photos (Unsplash), 16 concurrent clients, 4 vCPU, no GPU. Latency is under full load, so it includes time waiting in the queue.*
+
+**What the numbers say**
+
+- **Batching doubles throughput on the same CPU** and halves latency under load: the models do more useful work per run.
+- **The cache turns repeat images into ~30 ms answers.** On pages where logos, avatars and thumbnails come back, two out of three requests never reach a model.
+- **82–84% of everyday photos are decided locally,** with no paid API call. Without this service, every one of them was a Gemini request.
+- **Weak spot: 2–4 of the 200 everyday photos (1–2%) were blocked by mistake.** The thresholds are untuned starting points; the next step is tuning them, or sending borderline violence scores to the second opinion instead of blocking.
 
 ## API
 

@@ -1,6 +1,6 @@
 # Real Time Nudity & Violence Detection_image_video
 
-[![Tests](https://github.com/Oumbarek-Soufiane/nudity-violence_detection_extenstion_video_image/actions/workflows/tests.yml/badge.svg)](https://github.com/Oumbarek-Soufiane/nudity-violence_detection_extenstion_video_image/actions/workflows/tests.yml)
+[![Tests](https://github.com/Oumbarek-Soufiane/nudity-violence_detection_extenstion_video_image/actions/workflows/tests.yml/badge.svg)](https://github.com/Oumbarek-Soufiane/nudity-violence_detection_extenstion_video_image/actions/workflows/tests.yml) [![Moderation service](https://github.com/Oumbarek-Soufiane/nudity-violence_detection_extenstion_video_image/actions/workflows/moderation-service.yml/badge.svg)](https://github.com/Oumbarek-Soufiane/nudity-violence_detection_extenstion_video_image/actions/workflows/moderation-service.yml)
 
 This project is a Chrome Extension designed to protect teenagers by detecting and filtering nudity and violence in real-time while browsing the web. It utilizes the **Gemini 3 Flash Preview API** for high-speed, accurate image analysis.
 
@@ -8,6 +8,16 @@ This project is a Chrome Extension designed to protect teenagers by detecting an
 
 * **frontend/**: The React application for the extension UI (popup) and the content scripts.
 * **backend/**: The Node.js server that acts as a secure bridge to handle API requests to Gemini.
+
+---
+
+## 🧠 AI moderation service
+
+The [`moderation-service/`](moderation-service) folder rebuilds the back end as a production-style inference service:
+open-source models (NudeNet + CLIP) on CPU, a shared Redis cache, request coalescing, dynamic micro-batching
+with back-pressure, Gemini only for uncertain images, Prometheus metrics, a live dashboard, Docker and Kubernetes.
+Measured in CI on 200 everyday photos: **2× throughput from batching, 33 ms median latency for repeat images,
+and 84% of images decided without a paid API call.** Details and limits in its [README](moderation-service/README.md).
 
 ---
 
